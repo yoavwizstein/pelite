@@ -1,5 +1,7 @@
 use std::env;
-use std::path::PathBuf;
+use std::fs::File;
+use std::io;
+use std::path::{Path, PathBuf};
 
 use pelite::{FileMap, PeFile};
 
@@ -16,7 +18,7 @@ fn main() {
 
 	match (args.next(), args.next(), args.next()) {
 		(Some(bin), Some(dest), None) => {
-			let map = FileMap::open(&bin).expect("Error opening the binary");
+			let (_file_handle, map) = open_file_map(&bin).expect("Error opening the binary");
 			let file = PeFile::from_bytes(&map).expect("Error parsing the binary");
 			let dest = PathBuf::from(dest);
 			let resources = file.resources().expect("Error binary does not have resources");
@@ -36,4 +38,19 @@ fn main() {
 			eprintln!("Expecting arguments `binary.dll` `destination`");
 		},
 	}
+}
+
+fn open_file_map<P: AsRef<Path>>(path: P) -> io::Result<(File, FileMap)> {
+	let file = File::open(path)?;
+	#[cfg(windows)]
+	let map = {
+		use std::os::windows::io::AsRawHandle;
+		unsafe { FileMap::from_handle(file.as_raw_handle() as _, false)? }
+	};
+	#[cfg(unix)]
+	let map = {
+		use std::os::unix::io::AsRawFd;
+		unsafe { FileMap::from_raw_fd(file.as_raw_fd())? }
+	};
+	Ok((file, map))
 }

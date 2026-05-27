@@ -9,6 +9,8 @@ cargo run --bin msrtti -- "demo/Demo.dll" > demo/demo-rtti.txt
  */
 
 use std::env;
+use std::io;
+use std::path::Path;
 use std::process::exit;
 
 use pelite::pe32::image::{Rva, Va};
@@ -39,7 +41,7 @@ fn main() {
 	}
 	let path = args.nth(1).unwrap();
 
-	let file_map = FileMap::open(&path).expect("msrtti: failed to open the given file");
+	let (_file_handle, file_map) = open_file_map(&path).expect("msrtti: failed to open the given file");
 	let file = PeFile::from_bytes(&file_map).expect("msrtti: the file isn't a PE32 binary");
 
 	// Find .text and .rdata sections
@@ -121,6 +123,21 @@ fn main() {
 		// Newline for better clarity
 		println!();
 	}
+}
+
+fn open_file_map<P: AsRef<Path>>(path: P) -> io::Result<(std::fs::File, FileMap)> {
+	let file = std::fs::File::open(path)?;
+	#[cfg(windows)]
+	let map = {
+		use std::os::windows::io::AsRawHandle;
+		unsafe { FileMap::from_handle(file.as_raw_handle() as _, false)? }
+	};
+	#[cfg(unix)]
+	let map = {
+		use std::os::unix::io::AsRawFd;
+		unsafe { FileMap::from_raw_fd(file.as_raw_fd())? }
+	};
+	Ok((file, map))
 }
 
 fn vtable<'a>(file: PeFile<'a>, types: &mut Vec<Type<'a>>, xref: usize, vrefs: &[Rva]) -> pelite::Result<()> {

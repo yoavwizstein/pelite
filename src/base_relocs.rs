@@ -29,11 +29,10 @@ fn example(file: PeFile<'_>) -> pelite::Result<()> {
 ```
  */
 
-use std::prelude::v1::*;
 use std::{cmp, fmt, iter, mem, slice};
 
 use crate::image::{IMAGE_BASE_RELOCATION, IMAGE_REL_BASED_ABSOLUTE};
-use crate::util::{extend_in_place, AlignTo};
+use crate::util::AlignTo;
 use crate::{Error, Result};
 
 /// Base Relocations Directory.
@@ -176,106 +175,3 @@ impl<'a> fmt::Debug for Block<'a> {
 	}
 }
 
-//----------------------------------------------------------------
-
-/*
-	"base_relocs": {
-		"rvas": [1000, 1002, 1018, 2048, 2498],
-		"types": [3, 3, 3, 3, 3, 3]
-	}
-*/
-
-#[cfg(feature = "serde")]
-mod serde {
-	use crate::util::serde_helper::*;
-
-	use super::BaseRelocs;
-
-	impl<'a> Serialize for BaseRelocs<'a> {
-		fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-			let mut state = serializer.serialize_struct("BaseRelocs", 2)?;
-			let mut rvas = Vec::new();
-			let mut types = Vec::new();
-			self.for_each(|rva, ty| {
-				rvas.push(rva);
-				types.push(ty);
-			});
-			state.serialize_field("rvas", &*rvas)?;
-			state.serialize_field("types", &*types)?;
-			state.end()
-		}
-	}
-}
-
-//----------------------------------------------------------------
-
-fn encode_type_offset(base: u32, rva: u32, ty: u8) -> u16 {
-	(((rva - base) | (ty as u32) << 12) & 0xffff) as u16
-}
-
-/// Builds a new base relocation directory with given rvas and types.
-///
-/// For optimal results, ensure the inputs are sorted by their rvas.
-pub fn build(mut rvas: &[u32], mut types: &[u8]) -> Vec<u8> {
-	assert_eq!(rvas.len(), types.len());
-
-	let mut result = Vec::<u8>::new();
-	while rvas.len() > 0 {
-		// Given RVA range for the relocation block
-		let start = rvas[0] & !0x0fff;
-		let end = start + 0x0fff;
-
-		// Figure the number of rvas to fit in this block
-		let mut n = 0;
-		while n < rvas.len() && rvas[n] >= start && rvas[n] < end {
-			n += 1;
-		}
-
-		// Size of block should be multiple of 4 to ensure alignment
-		let size = (8 + 2 * n).align_to(4);
-
-		unsafe {
-			extend_in_place(&mut result, size, |bytes| {
-				// Encode the relocation block header
-				let block_ptr = bytes.as_mut_ptr() as *mut IMAGE_BASE_RELOCATION;
-				(*block_ptr).VirtualAddress = start;
-				(*block_ptr).SizeOfBlock = size as u32;
-				// Encode the type and offsets
-				let words = slice::from_raw_parts_mut(block_ptr.offset(1) as *mut u16, n.align_to(2));
-				for i in 0..n {
-					let rva = *rvas.get_unchecked(i);
-					let ty = *types.get_unchecked(i);
-					words[i] = encode_type_offset(start, rva, ty);
-				}
-				// Add alignment padding
-				if n < words.len() {
-					words[n] = 0;
-				}
-			});
-		}
-
-		rvas = &rvas[n..];
-		types = &types[n..];
-	}
-	result
-}
-
-#[cfg(windows)]
-#[test]
-fn test_build_self() {
-	if crate::image::IMAGE_BASE_PANICS {
-		return;
-	}
-	use crate::pe::*;
-	let view = unsafe { PeView::new() };
-	if let Ok(base_relocs) = view.base_relocs() {
-		let mut rvas = Vec::new();
-		let mut types = Vec::new();
-		base_relocs.for_each(|rva, ty| {
-			rvas.push(rva);
-			types.push(ty);
-		});
-		let rebuild = build(&rvas, &types);
-		assert_eq!(rebuild, base_relocs.image());
-	}
-}

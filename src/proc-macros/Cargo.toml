@@ -12,3 +12,13 @@ license = "MIT"
 [lib]
 proc-macro = true
 path = "lib.rs"
+
+# The `alloc` and `std` features exist purely so that the shared
+# `pattern.rs` file (also pulled in by the pelite crate) can gate its
+# `Vec`/`String`-using parser behind `#[cfg(feature = "alloc"/"std")]`.
+# In the proc-macro context we always have std available, so we always
+# turn them on.
+[features]
+default = ["std"]
+std = ["alloc"]
+alloc = []

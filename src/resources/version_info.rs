@@ -9,6 +9,7 @@ See also the `examples/version_info.rs` example which reads and prints the versi
 
 ```
 use pelite::PeFile;
+use pelite::resources::version_info::Visit;
 
 fn example(bin: PeFile<'_>) -> Result<(), pelite::resources::FindError> {
 	let resources = bin.resources()?;
@@ -19,20 +20,12 @@ fn example(bin: PeFile<'_>) -> Result<(), pelite::resources::FindError> {
 
 	// Get the first available language
 	let lang = version_info.translation()[0];
+	let _ = lang;
 
-	// Query some properties
-	let company_name = version_info.value(lang, "CompanyName");
-
-	// Print all the properties for this language
-	version_info.strings(lang, |key, value| {
-		println!("{}: {:?}", key, value);
-	});
-
-	// Dump the version info into hashmaps for later consumption or serialization
-	let file_info = version_info.file_info();
-
-	// Transform the version info back into source code
-	let source_code = version_info.source_code();
+	// Walk strings with a custom zero-alloc visitor
+	struct Collect;
+	impl<'a> Visit<'a> for Collect {}
+	version_info.visit(&mut Collect);
 
 	Ok(())
 }
@@ -40,17 +33,10 @@ fn example(bin: PeFile<'_>) -> Result<(), pelite::resources::FindError> {
 
  */
 
-#[cfg(feature = "std")]
-use std::collections::HashMap;
-use std::fmt::Write;
-use std::prelude::v1::*;
-use std::{char, cmp, fmt, mem, slice};
-
-#[cfg(not(feature = "std"))]
-use hashbrown::HashMap;
+use std::{cmp, fmt, mem, slice};
 
 use crate::image::VS_FIXEDFILEINFO;
-use crate::util::{wstrn, AlignTo, FmtUtf16};
+use crate::util::{wstrn, AlignTo};
 use crate::{Error, Pod, Result};
 
 //----------------------------------------------------------------
@@ -138,33 +124,6 @@ impl<'a> VersionInfo<'a> {
 		self.visit(&mut this);
 		this.0
 	}
-	/// Gets a string value by name.
-	///
-	/// Queries `\StringFileInfo\{lang}\{key}`
-	pub fn value(self, lang: Language, key: &str) -> Option<String> {
-		let mut this = QueryValue { lang, key, value: None };
-		self.visit(&mut this);
-		this.value
-	}
-	/// Iterates over all the strings' keys and values of a given language.
-	///
-	/// Queries `\StringFileInfo\{lang}\*`
-	pub fn strings<F: FnMut(&str, &str)>(self, lang: Language, f: F) {
-		self.visit(&mut QueryStrings { lang, f });
-	}
-	/// Parse the version info into HashMaps.
-	pub fn file_info(self) -> FileInfo<'a> {
-		let mut file_info = FileInfo::default();
-		self.visit(&mut file_info);
-		file_info
-	}
-	/// Renders the version info back into its source code form.
-	pub fn source_code(self) -> String {
-		let mut source_code = String::new();
-		self.visit(&mut source_code);
-		source_code
-	}
-
 	/// Parse the version information.
 	///
 	/// Because of the super convoluted format, the visitor pattern is used.
@@ -228,18 +187,6 @@ impl<'a> VersionInfo<'a> {
 		}
 	}
 }
-#[rustfmt::skip]
-impl fmt::Debug for VersionInfo<'_> {
-	fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-		let file_info = self.file_info();
-		f.debug_struct("VersionInfo")
-			.field("fixed", &file_info.fixed)
-			.field("strings", &file_info.strings)
-			.field("langs", &file_info.langs)
-			.finish()
-	}
-}
-
 //----------------------------------------------------------------
 
 /// Visitor pattern to view the version information details.
@@ -283,171 +230,6 @@ impl<'a> Visit<'a> for QueryTranslation<'a> {
 	}
 }
 
-struct QueryValue<'z> {
-	lang: Language,
-	key: &'z str,
-	value: Option<String>,
-}
-impl<'a, 'z> Visit<'a> for QueryValue<'z> {
-	fn file_info(&mut self, key: &'a [u16]) -> bool {
-		key == strings::StringFileInfo
-	}
-	fn string_table(&mut self, lang: &'a [u16]) -> bool {
-		match Language::parse(lang) {
-			Ok(lang) => lang == self.lang,
-			Err(_) => false,
-		}
-	}
-	fn string(&mut self, key: &'a [u16], value: &'a [u16]) {
-		if Iterator::eq(self.key.chars().map(Ok), char::decode_utf16(key.iter().cloned())) {
-			let value = String::from_utf16_lossy(value);
-			self.value = Some(value);
-		}
-	}
-}
-
-struct QueryStrings<F> {
-	lang: Language,
-	f: F,
-}
-impl<'a, F: FnMut(&str, &str)> Visit<'a> for QueryStrings<F> {
-	fn string_table(&mut self, lang: &'a [u16]) -> bool {
-		match Language::parse(lang) {
-			Ok(lang) => lang == self.lang,
-			Err(_) => false,
-		}
-	}
-	fn string(&mut self, key: &'a [u16], value: &'a [u16]) {
-		let key = String::from_utf16_lossy(key);
-		let value = String::from_utf16_lossy(value);
-		(self.f)(&key, &value);
-	}
-}
-
-impl<'a> Visit<'a> for String {
-	fn version_info(&mut self, _key: &'a [u16], fixed: Option<&'a VS_FIXEDFILEINFO>) -> bool {
-		if let Some(fixed) = fixed {
-			#[rustfmt::skip]
-			let _ = writeln!(self, "\
-1 VERSIONINFO
-FILEVERSION {}, {}, {}, {}
-PRODUCTVERSION {}, {}, {}, {}
-FILEFLAGSMASK {:#x}
-FILEFLAGS {:#x}
-FILEOS ({} << 16) | {}
-FILETYPE {}
-FILESUBTYPE {}",
-				fixed.dwFileVersion.Major, fixed.dwFileVersion.Minor, fixed.dwFileVersion.Patch, fixed.dwFileVersion.Build,
-				fixed.dwProductVersion.Major, fixed.dwProductVersion.Minor, fixed.dwProductVersion.Patch, fixed.dwProductVersion.Build,
-				fixed.dwFileFlagsMask, fixed.dwFileFlags, fixed.dwFileOS >> 16, fixed.dwFileOS & 0xffff, fixed.dwFileType, fixed.dwFileSubtype,
-			);
-		}
-		true
-	}
-	fn file_info(&mut self, key: &'a [u16]) -> bool {
-		let _ = writeln!(self, "  BLOCK {:?}", FmtUtf16(key));
-		true
-	}
-	fn string_table(&mut self, lang: &'a [u16]) -> bool {
-		let _ = writeln!(self, "    BLOCK {:?}", FmtUtf16(lang));
-		true
-	}
-	fn string(&mut self, key: &'a [u16], value: &'a [u16]) {
-		let _ = writeln!(self, "      VALUE {:?}, {:?}", FmtUtf16(key), FmtUtf16(value));
-	}
-	fn var(&mut self, key: &'a [u16], value: &'a [u16]) {
-		// Don't know how to interpret any other Var key...
-		if key != strings::Translation {
-			return;
-		}
-		struct PrintLangs<'a>(&'a [Language]);
-		impl fmt::Display for PrintLangs<'_> {
-			fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-				for lang in self.0 {
-					write!(f, ", {}, {}", lang.lang_id, lang.charset_id)?;
-				}
-				Ok(())
-			}
-		}
-		let langs = Language::from_slice(value);
-		let _ = writeln!(self, "    VALUE {:?}{}", FmtUtf16(key), PrintLangs(langs));
-	}
-	fn enter_scope(&mut self, depth: usize) {
-		let _ = writeln!(self, "{}{{", &"        "[..depth * 2]);
-	}
-	fn exit_scope(&mut self, depth: usize) {
-		let _ = writeln!(self, "{}}}", &"        "[..depth * 2]);
-	}
-}
-
-/// VersionInfo parsed into HashMaps.
-#[derive(Clone, Debug, Default)]
-#[cfg_attr(all(feature = "std", feature = "serde"), derive(::serde::Serialize))]
-pub struct FileInfo<'a> {
-	pub fixed: Option<&'a VS_FIXEDFILEINFO>,
-	pub strings: HashMap<Language, HashMap<String, String>>,
-	pub langs: &'a [Language],
-	#[cfg_attr(feature = "serde", serde(skip))]
-	lang: Language,
-}
-impl<'a> Visit<'a> for FileInfo<'a> {
-	fn version_info(&mut self, _key: &'a [u16], fixed: Option<&'a VS_FIXEDFILEINFO>) -> bool {
-		self.fixed = fixed;
-		true
-	}
-	fn string_table(&mut self, lang: &'a [u16]) -> bool {
-		if let Ok(lang) = Language::parse(lang) {
-			self.lang = lang;
-			self.strings.insert(lang, HashMap::new());
-			return true;
-		}
-		false
-	}
-	fn string(&mut self, key: &'a [u16], value: &'a [u16]) {
-		if let Some(entry) = self.strings.get_mut(&self.lang) {
-			let key = String::from_utf16_lossy(key);
-			let value = String::from_utf16_lossy(value);
-			entry.insert(key, value);
-		}
-	}
-	fn var(&mut self, key: &'a [u16], value: &'a [u16]) {
-		if key == strings::Translation {
-			self.langs = Language::from_slice(value);
-		}
-	}
-}
-
-//----------------------------------------------------------------
-
-/*
-	"version_info": {
-		"fixed": { .. },
-		"strings": {
-			"040904B0": { ... }
-		},
-		"langs": ["040904B0"],
-	},
-*/
-
-#[cfg(all(feature = "std", feature = "serde"))]
-mod serde {
-	use crate::util::serde_helper::*;
-
-	use super::{Language, VersionInfo};
-
-	impl Serialize for Language {
-		fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-			serializer.collect_str(self)
-		}
-	}
-
-	impl<'a> Serialize for VersionInfo<'a> {
-		fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-			self.file_info().serialize(serializer)
-		}
-	}
-}
-
 //----------------------------------------------------------------
 
 mod strings {
@@ -476,8 +258,9 @@ mod strings {
 pub(crate) fn test(version_info: VersionInfo<'_>) {
 	let _fixed = version_info.fixed();
 	let _langs = version_info.translation();
-	let _file_info = version_info.file_info();
-	let _source_code = version_info.source_code();
+	struct Collect;
+	impl<'a> Visit<'a> for Collect {}
+	version_info.visit(&mut Collect);
 }
 
 //----------------------------------------------------------------
@@ -650,57 +433,3 @@ fn test_parse_tlv_oob() {
 	assert_eq!(parser.next(), None);
 }
 
-#[test]
-fn test_parse_254() {
-	#[rustfmt::skip]
-	static WORDS: [u16; 397] = [
-		794, 52, 0, 86, 83, 95, 86, 69, 82, 83, 73, 79, 78, 95, 73, 78,
-		70, 79, 0, 0, 1213, 65263, 0, 1, 607, 22, 25, 2013, 607, 22, 25, 2013,
-		63, 0, 0, 0, 4, 0, 2, 0, 0, 0, 0, 0, 0, 0, 68, 0,
-		1, 86, 97, 114, 70, 105, 108, 101, 73, 110, 102, 111, 0, 0, 36, 4,
-		0, 84, 114, 97, 110, 115, 108, 97, 116, 105, 111, 110, 0, 0, 0, 1200,
-		634, 0, 1, 83, 116, 114, 105, 110, 103, 70, 105, 108, 101, 73, 110, 102,
-		111, 0, 598, 0, 1, 48, 48, 48, 48, 48, 52, 98, 48, 0, 58, 13,
-		1, 67, 111, 109, 112, 97, 110, 121, 78, 97, 109, 101, 0, 0, 66, 69,
-		46, 69, 115, 115, 101, 110, 116, 105, 97, 108, 0, 0, 66, 13, 1, 70,
-		105, 108, 101, 68, 101, 115, 99, 114, 105, 112, 116, 105, 111, 110, 0, 0,
-		66, 69, 46, 69, 115, 115, 101, 110, 116, 105, 97, 108, 0, 0, 62, 15,
-		1, 70, 105, 108, 101, 86, 101, 114, 115, 105, 111, 110, 0, 0, 50, 50,
-		46, 54, 48, 55, 46, 50, 48, 49, 51, 46, 50, 53, 0, 0, 66, 17,
-		1, 73, 110, 116, 101, 114, 110, 97, 108, 78, 97, 109, 101, 0, 66, 69,
-		46, 69, 115, 115, 101, 110, 116, 105, 97, 108, 46, 100, 108, 108, 0, 0,
-		40, 2, 1, 76, 101, 103, 97, 108, 67, 111, 112, 121, 114, 105, 103, 104,
-		116, 0, 32, 0, 74, 17, 1, 79, 114, 105, 103, 105, 110, 97, 108, 70,
-		105, 108, 101, 110, 97, 109, 101, 0, 66, 69, 46, 69, 115, 115, 101, 110,
-		116, 105, 97, 108, 46, 100, 108, 108, 0, 0, 58, 13, 1, 80, 114, 111,
-		100, 117, 99, 116, 78, 97, 109, 101, 0, 0, 66, 69, 46, 69, 115, 115,
-		101, 110, 116, 105, 97, 108, 0, 0, 66, 15, 1, 80, 114, 111, 100, 117,
-		99, 116, 86, 101, 114, 115, 105, 111, 110, 0, 50, 50, 46, 54, 48, 55,
-		46, 50, 48, 49, 51, 46, 50, 53, 0, 0, 70, 15, 1, 65, 115, 115,
-		101, 109, 98, 108, 121, 32, 86, 101, 114, 115, 105, 111, 110, 0, 50, 50,
-		46, 54, 48, 55, 46, 50, 48, 49, 51, 46, 50, 53, 0,
-	];
-
-	let vi = VersionInfo { words: &WORDS };
-	let fi = vi.file_info();
-	assert!(fi.fixed.is_some());
-
-	let mut strings = HashMap::new();
-	strings.insert(Language { lang_id: 0, charset_id: 1200 }, {
-		let mut strings = HashMap::new();
-		strings.insert(String::from("FileDescription"), String::from("BE.Essential"));
-		strings.insert(String::from("Assembly Version"), String::from("22.607.2013.25"));
-		strings.insert(String::from("ProductVersion"), String::from("22.607.2013.25"));
-		strings.insert(String::from("CompanyName"), String::from("BE.Essential"));
-		strings.insert(String::from("OriginalFilename"), String::from("BE.Essential.dll"));
-		strings.insert(String::from("FileVersion"), String::from("22.607.2013.25"));
-		strings.insert(String::from("InternalName"), String::from("BE.Essential.dll"));
-		strings.insert(String::from("LegalCopyright"), String::from(" "));
-		strings.insert(String::from("ProductName"), String::from("BE.Essential"));
-		strings
-	});
-
-	assert_eq!(fi.strings, strings);
-	assert_eq!(fi.langs, &[Language { lang_id: 0, charset_id: 1200 }]);
-	// panic!("{:#?}", fi);
-}

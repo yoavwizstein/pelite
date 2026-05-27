@@ -1,5 +1,8 @@
 use pelite::pe32::{image, Pe, PeFile};
-use pelite::{FileMap, Pod};
+use pelite::Pod;
+
+mod common;
+use common::open_file_map;
 
 // For fun let's try loading tiny PE files.
 // The examples are sourced from:
@@ -20,7 +23,7 @@ Barebones C program without linking to the CRT
 
 #[test]
 fn tiny_c_1024() {
-	let file_map = FileMap::open("tests/tiny/tiny.c.1024").unwrap();
+	let (_file, file_map) = open_file_map("tests/tiny/tiny.c.1024").unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	assert_eq!(file.dos_header().e_lfanew, 0xB0);
@@ -54,7 +57,7 @@ Barebones C program with no CRT and decrease alignment
 
 #[test]
 fn tiny_c_468() {
-	let file_map = FileMap::open("tests/tiny/tiny.c.468").unwrap();
+	let (_file, file_map) = open_file_map("tests/tiny/tiny.c.468").unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	assert_eq!(file.dos_header().e_lfanew, 0xB0);
@@ -88,7 +91,7 @@ Removing the DOS stub
 
 #[test]
 fn tiny_356() {
-	let file_map = FileMap::open("tests/tiny/tiny.356").unwrap();
+	let (_file, file_map) = open_file_map("tests/tiny/tiny.356").unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	assert_eq!(file.dos_header().e_lfanew, 0x40);
@@ -118,7 +121,7 @@ Collapsing the DOS header to overlap the NT headers
 
 #[test]
 fn tiny_296() {
-	let file_map = FileMap::open("tests/tiny/tiny.296").unwrap();
+	let (_file, file_map) = open_file_map("tests/tiny/tiny.296").unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	let dos_header = image::IMAGE_DOS_HEADER {
@@ -199,7 +202,7 @@ Removing the data directories
 
 #[test]
 fn tiny_168() {
-	let file_map = FileMap::open("tests/tiny/tiny.168").unwrap();
+	let (_file, file_map) = open_file_map("tests/tiny/tiny.168").unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	assert_eq!(file.optional_header().NumberOfRvaAndSizes, 0);
@@ -211,7 +214,7 @@ Merge the PE header with the section headers
 
 #[test]
 fn tiny_128() {
-	let file_map = FileMap::open("tests/tiny/tiny.128").unwrap();
+	let (_file, file_map) = open_file_map("tests/tiny/tiny.128").unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	let optional_header = image::IMAGE_OPTIONAL_HEADER {
@@ -253,7 +256,7 @@ Abuse file mapping padding with zeroes to fill the virtual memory page
 
 #[test]
 fn tiny_97() {
-	let file_map = FileMap::open("tests/tiny/tiny.97").unwrap();
+	let (_file, file_map) = open_file_map("tests/tiny/tiny.97").unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	let optional_header = image::IMAGE_OPTIONAL_HEADER {
@@ -295,7 +298,7 @@ Smallest PE file with imports
 
 #[test]
 fn tiny_import_209() {
-	let file_map = FileMap::open("tests/tiny/tiny.import.209").unwrap();
+	let (_file, file_map) = open_file_map("tests/tiny/tiny.import.209").unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	let imports = file.imports().unwrap();
@@ -314,7 +317,7 @@ Merge the import directory inside the PE headers
 
 #[test]
 fn tiny_import_161() {
-	let file_map = FileMap::open("tests/tiny/tiny.import.161").unwrap();
+	let (_file, file_map) = open_file_map("tests/tiny/tiny.import.161").unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	let imports = file.imports().unwrap();
@@ -333,7 +336,7 @@ Merge the imports even further with the PE headers
 
 #[test]
 fn tiny_import_133() {
-	let file_map = FileMap::open("tests/tiny/tiny.import.133").unwrap();
+	let (_file, file_map) = open_file_map("tests/tiny/tiny.import.133").unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	let imports = file.imports().unwrap();
@@ -348,7 +351,7 @@ Smallest PE file that downloads a file from the Internet and executes it
 
 #[test]
 fn tiny_webdav_133() {
-	let file_map = FileMap::open("tests/tiny/tiny.webdav.133").unwrap();
+	let (_file, file_map) = open_file_map("tests/tiny/tiny.webdav.133").unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	let imports = file.imports().unwrap();

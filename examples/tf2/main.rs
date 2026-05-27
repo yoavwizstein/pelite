@@ -9,13 +9,25 @@ mod interfaces;
 
 //----------------------------------------------------------------
 
+use std::fs::File;
 use std::path::Path;
 use std::{env, io};
 
 use pelite::pe32::PeFile;
 
-fn open(base_path: &Path, dll_file: &str) -> io::Result<pelite::FileMap> {
-	pelite::FileMap::open(&base_path.join(dll_file))
+fn open(base_path: &Path, dll_file: &str) -> io::Result<(File, pelite::FileMap)> {
+	let file = File::open(base_path.join(dll_file))?;
+	#[cfg(windows)]
+	let map = {
+		use std::os::windows::io::AsRawHandle;
+		unsafe { pelite::FileMap::from_handle(file.as_raw_handle() as _, false)? }
+	};
+	#[cfg(unix)]
+	let map = {
+		use std::os::unix::io::AsRawFd;
+		unsafe { pelite::FileMap::from_raw_fd(file.as_raw_fd())? }
+	};
+	Ok((file, map))
 }
 
 #[rustfmt::skip]
@@ -31,17 +43,17 @@ fn main() {
 			.unwrap_or(Path::new(r"C:\Program Files (x86)\Steam\steamapps\common\Team Fortress 2"))
 	};
 
-	// Start by opening relevant tf2 binaries
-	let engine_dll          = open(tf2_path, "bin/engine.dll").unwrap();
-	let inputsystem_dll     = open(tf2_path, "bin/inputsystem.dll").unwrap();
-	let materialsystem_dll  = open(tf2_path, "bin/materialsystem.dll").unwrap();
-	let shaderapidx9_dll    = open(tf2_path, "bin/shaderapidx9.dll").unwrap();
-	let vgui2_dll           = open(tf2_path, "bin/vgui2.dll").unwrap();
-	let vguimatsurface_dll  = open(tf2_path, "bin/vguimatsurface.dll").unwrap();
-	let vphysics_dll        = open(tf2_path, "bin/vphysics.dll").unwrap();
-	let vstdlib_dll         = open(tf2_path, "bin/vstdlib.dll").unwrap();
-	let client_dll          = open(tf2_path, "tf/bin/client.dll").unwrap();
-	let server_dll          = open(tf2_path, "tf/bin/server.dll").unwrap();
+	// Start by opening relevant tf2 binaries; keep file handles alive for the mappings' lifetime
+	let (_engine_file_h,         engine_dll)         = open(tf2_path, "bin/engine.dll").unwrap();
+	let (_inputsystem_file_h,    inputsystem_dll)    = open(tf2_path, "bin/inputsystem.dll").unwrap();
+	let (_materialsystem_file_h, materialsystem_dll) = open(tf2_path, "bin/materialsystem.dll").unwrap();
+	let (_shaderapidx9_file_h,   shaderapidx9_dll)   = open(tf2_path, "bin/shaderapidx9.dll").unwrap();
+	let (_vgui2_file_h,          vgui2_dll)          = open(tf2_path, "bin/vgui2.dll").unwrap();
+	let (_vguimatsurface_file_h, vguimatsurface_dll) = open(tf2_path, "bin/vguimatsurface.dll").unwrap();
+	let (_vphysics_file_h,       vphysics_dll)       = open(tf2_path, "bin/vphysics.dll").unwrap();
+	let (_vstdlib_file_h,        vstdlib_dll)        = open(tf2_path, "bin/vstdlib.dll").unwrap();
+	let (_client_file_h,         client_dll)         = open(tf2_path, "tf/bin/client.dll").unwrap();
+	let (_server_file_h,         server_dll)         = open(tf2_path, "tf/bin/server.dll").unwrap();
 
 	// Interpret them as 32-bit PeFiles
 	let engine_file         = PeFile::from_bytes(&engine_dll).unwrap();

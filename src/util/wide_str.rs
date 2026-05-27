@@ -42,10 +42,6 @@ impl WideStr {
 	pub unsafe fn from_words_unchecked(words: &[u16]) -> &WideStr {
 		mem::transmute(words)
 	}
-	/// Encodes the string as an UTF8 validated `String`.
-	pub fn to_string(&self) -> Result<String, char::DecodeUtf16Error> {
-		char::decode_utf16(self.as_ref().iter().cloned()).collect()
-	}
 }
 
 impl FromBytes for WideStr {
@@ -155,7 +151,6 @@ mod tests {
 	#[test]
 	fn units() {
 		let wide_str = WideStr::from_words(&WIDE_STR).unwrap();
-		assert_eq!(wide_str.to_string(), Ok(String::from("STRING")));
 		assert_eq!(wide_str.len(), 6);
 		assert_eq!(wide_str.as_ref(), &WIDE_STR[1..]);
 	}

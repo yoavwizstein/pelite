@@ -5,6 +5,7 @@ Strings utility.
 use pelite;
 use pelite::strings::Config;
 use std::env;
+use std::io;
 use std::path::Path;
 
 const HELP_TEXT: &str = "\
@@ -51,13 +52,28 @@ fn main() {
 	let path = path.expect("invalid path");
 	let file_name = Path::new(path).file_name().unwrap().to_str().unwrap();
 
-	let filemap = pelite::FileMap::open(path).unwrap();
+	let (_file, filemap) = open_file_map(path).unwrap();
 	match analyze(config, filemap.as_ref(), file_name) {
 		Ok(()) => {},
 		Err(err) => {
 			eprintln!("error: {}", err);
 		},
 	}
+}
+
+fn open_file_map<P: AsRef<Path>>(path: P) -> io::Result<(std::fs::File, pelite::FileMap)> {
+	let file = std::fs::File::open(path)?;
+	#[cfg(windows)]
+	let map = {
+		use std::os::windows::io::AsRawHandle;
+		unsafe { pelite::FileMap::from_handle(file.as_raw_handle() as _, false)? }
+	};
+	#[cfg(unix)]
+	let map = {
+		use std::os::unix::io::AsRawFd;
+		unsafe { pelite::FileMap::from_raw_fd(file.as_raw_fd())? }
+	};
+	Ok((file, map))
 }
 
 fn analyze(config: Config, image: &[u8], file_name: &str) -> pelite::Result<()> {

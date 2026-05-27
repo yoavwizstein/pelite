@@ -179,6 +179,7 @@ pub enum Atom {
 }
 
 /// Patterns are a vector of [`Atom`](enum.Atom.html)s.
+#[cfg(feature = "alloc")]
 pub type Pattern = Vec<Atom>;
 
 /// Returns the length of the save array needed for this signature.
@@ -296,6 +297,7 @@ pub fn save_len(pat: &[Atom]) -> usize {
 /// Parentheses indicate alternate subpatterns separated by a pipe character.
 ///
 /// The scanner attempts to match the alternate subpatterns from left to right and fails if none of them match.
+#[cfg(feature = "alloc")]
 pub fn parse(pat: &str) -> Result<Pattern, ParsePatError> {
 	let mut result = Vec::with_capacity(pat.len() / 2);
 	let mut pat_end = pat;
@@ -309,6 +311,7 @@ pub fn parse(pat: &str) -> Result<Pattern, ParsePatError> {
 }
 // This is preferable but currently limited by macro rules...
 // pub use crate::pattern as parse;
+#[cfg(feature = "alloc")]
 fn parse_helper(pat: &mut &str, result: &mut Vec<Atom>) -> Result<(), PatError> {
 	result.push(Atom::Save(0));
 	let mut iter = pat.as_bytes().iter();
@@ -612,7 +615,7 @@ fn parse_helper(pat: &mut &str, result: &mut Vec<Atom>) -> Result<(), PatError> 
 
 //----------------------------------------------------------------
 
-#[cfg(test)]
+#[cfg(all(test, feature = "alloc"))]
 mod tests {
 	use super::*;
 

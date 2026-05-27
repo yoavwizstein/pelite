@@ -2,14 +2,33 @@
 The code from the readme, try me out with `cargo run --example readme`.
  */
 
+use std::fs::File;
+use std::io;
+use std::path::Path;
+
 use pelite::pe64::{Pe, PeFile};
 use pelite::FileMap;
 
 fn main() {
-	// Load the desired file into memory
-	let file_map = FileMap::open("demo/Demo64.dll").unwrap();
+	// Load the desired file into memory; keep the file alive for the mapping
+	let (_file, file_map) = open_file_map("demo/Demo64.dll").unwrap();
 	// Process the image file
 	dll_deps(file_map.as_ref()).unwrap();
+}
+
+fn open_file_map<P: AsRef<Path>>(path: P) -> io::Result<(File, FileMap)> {
+	let file = File::open(path)?;
+	#[cfg(windows)]
+	let map = {
+		use std::os::windows::io::AsRawHandle;
+		unsafe { FileMap::from_handle(file.as_raw_handle() as _, false)? }
+	};
+	#[cfg(unix)]
+	let map = {
+		use std::os::unix::io::AsRawFd;
+		unsafe { FileMap::from_raw_fd(file.as_raw_fd())? }
+	};
+	Ok((file, map))
 }
 
 fn dll_deps(image: &[u8]) -> pelite::Result<()> {

@@ -4,7 +4,7 @@ Dumps all PE related headers.
 
 use std::env;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process;
 
 use pelite::{FileMap, PeFile, Wrap};
@@ -200,7 +200,7 @@ fn abort(message: &str) -> ! {
 
 fn main() {
 	let args = Parameters::default();
-	let map = FileMap::open(&args.path).unwrap_or_else(|e| {
+	let (_file, map) = open_file_map(&args.path).unwrap_or_else(|e| {
 		abort(&format!("{:?}", e));
 	});
 	match PeFile::from_bytes(&map) {
@@ -208,6 +208,21 @@ fn main() {
 		Ok(Wrap::T64(file)) => dump_pe64(&args, file),
 		Err(err) => abort(&format!("{}", err)),
 	}
+}
+
+fn open_file_map<P: AsRef<Path>>(path: P) -> io::Result<(std::fs::File, FileMap)> {
+	let file = std::fs::File::open(path)?;
+	#[cfg(windows)]
+	let map = {
+		use std::os::windows::io::AsRawHandle;
+		unsafe { FileMap::from_handle(file.as_raw_handle() as _, false)? }
+	};
+	#[cfg(unix)]
+	let map = {
+		use std::os::unix::io::AsRawFd;
+		unsafe { FileMap::from_raw_fd(file.as_raw_fd())? }
+	};
+	Ok((file, map))
 }
 
 fn dump_pe64(args: &Parameters, file: pelite::pe64::PeFile) {

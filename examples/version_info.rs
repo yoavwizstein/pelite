@@ -3,6 +3,8 @@ Demonstrates how to read the version info from a PE file.
  */
 
 use std::env;
+use std::fs::File;
+use std::io;
 use std::path::Path;
 
 fn main() {
@@ -22,8 +24,8 @@ fn main() {
 }
 
 fn print_version_info(path: &Path, lang: Option<u16>) {
-	// Map the file into memory
-	let file_map = pelite::FileMap::open(path).expect("cannot open the file specified");
+	// Map the file into memory; keep the file alive for the mapping's lifetime
+	let (_file, file_map) = open_file_map(path).expect("cannot open the file specified");
 
 	// Interpret as a PE image
 	let image = pelite::PeFile::from_bytes(file_map.as_ref()).expect("file is not a PE image");
@@ -70,8 +72,19 @@ fn print_version_info(path: &Path, lang: Option<u16>) {
 		}
 	}
 	version_info.visit(&mut Printer);
+}
 
-	// Render as source code
-	let source_code = version_info.source_code();
-	println!("\n```\n{}```", source_code);
+fn open_file_map<P: AsRef<Path>>(path: P) -> io::Result<(File, pelite::FileMap)> {
+	let file = File::open(path)?;
+	#[cfg(windows)]
+	let map = {
+		use std::os::windows::io::AsRawHandle;
+		unsafe { pelite::FileMap::from_handle(file.as_raw_handle() as _, false)? }
+	};
+	#[cfg(unix)]
+	let map = {
+		use std::os::unix::io::AsRawFd;
+		unsafe { pelite::FileMap::from_raw_fd(file.as_raw_fd())? }
+	};
+	Ok((file, map))
 }

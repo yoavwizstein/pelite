@@ -56,8 +56,8 @@ fn main() {
 	let file_path = Path::new(&file_path);
 	let file_name = file_path.file_name().expect("path does not have a file name").to_str().unwrap();
 
-	// Map the file into memory
-	let file_map = pelite::FileMap::open(&file_path).expect("cannot open the input file");
+	// Map the file into memory; keep the file alive for the mapping's lifetime
+	let (_file, file_map) = open_file_map(&file_path).expect("cannot open the input file");
 
 	match pelite::PeFile::from_bytes(&file_map) {
 		Ok(file) => {
@@ -175,6 +175,21 @@ fn print_json(save: &[u32]) {
 	}
 	print!("]");
 }
+fn open_file_map<P: AsRef<Path>>(path: P) -> io::Result<(std::fs::File, pelite::FileMap)> {
+	let file = std::fs::File::open(path)?;
+	#[cfg(windows)]
+	let map = {
+		use std::os::windows::io::AsRawHandle;
+		unsafe { pelite::FileMap::from_handle(file.as_raw_handle() as _, false)? }
+	};
+	#[cfg(unix)]
+	let map = {
+		use std::os::unix::io::AsRawFd;
+		unsafe { pelite::FileMap::from_raw_fd(file.as_raw_fd())? }
+	};
+	Ok((file, map))
+}
+
 fn json_escape(string: &str) -> String {
 	let mut escaped = String::new();
 	for chr in string.chars() {

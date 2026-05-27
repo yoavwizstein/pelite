@@ -1,0 +1,17 @@
+disallowed-methods = [
+    { path = "alloc::vec::Vec::new",                    reason = "pelite is zero-alloc" },
+    { path = "alloc::vec::Vec::with_capacity",          reason = "pelite is zero-alloc" },
+    { path = "alloc::string::String::new",              reason = "pelite is zero-alloc" },
+    { path = "alloc::string::String::with_capacity",    reason = "pelite is zero-alloc" },
+    { path = "alloc::string::String::from",             reason = "pelite is zero-alloc" },
+    { path = "alloc::string::String::from_utf16",       reason = "pelite is zero-alloc" },
+    { path = "alloc::string::String::from_utf16_lossy", reason = "pelite is zero-alloc" },
+    { path = "alloc::boxed::Box::new",                  reason = "pelite is zero-alloc" },
+    { path = "std::collections::HashMap::new",          reason = "pelite is zero-alloc" },
+    { path = "std::collections::HashMap::with_capacity",reason = "pelite is zero-alloc" },
+    { path = "std::collections::BTreeMap::new",         reason = "pelite is zero-alloc" },
+]
+disallowed-macros = [
+    { path = "alloc::vec",    reason = "pelite is zero-alloc" },
+    { path = "alloc::format", reason = "pelite is zero-alloc" },
+]

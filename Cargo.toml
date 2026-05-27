@@ -22,8 +22,19 @@ unsafe_alignment = []
 mmap = ["std", "libc", "winapi"]
 unstable = []
 derive_pod = ["dataview/derive_pod"]
-std = ["no-std-compat/std"]
-resources_nostd = ["hashbrown"]
+# Opt in to linking `alloc`. By default the crate is `no_std` with no
+# allocator available, so `Vec`/`String`/`Box`/`format!`/etc. are compile
+# errors — that's how we enforce the zero-allocation contract. Enable this
+# feature if you need types that genuinely allocate (e.g. the serde impls).
+alloc = ["no-std-compat/alloc"]
+std = ["alloc", "no-std-compat/std"]
+# Serde Serialize impls allocate (build temporary Vec/String), so the serde
+# feature pulls in `alloc`.
+serde = ["alloc", "dep:serde"]
+# After stripping the allocating `FileInfo` from resources, the rest of the
+# resources module is pure &[u8]/&[u16] view code. This toggle now compiles
+# resources under no_std without pulling in any extra dependencies.
+resources_nostd = []
 
 [badges]
 appveyor = { repository = "CasualX/pelite", branch = "master", service = "github" }
@@ -43,8 +54,7 @@ pelite-macros = { path = "src/proc-macros", version = "0.1.1" }
 dataview = { version = "1.0", default-features = false }
 serde = { version = "1.0", optional = true, features = ["derive"] }
 data-encoding = { version = "2.3", optional = true }
-no-std-compat = { version = "0.4.0", features = ["alloc"] }
-hashbrown = { version = "0.8.0", optional = true }
+no-std-compat = { version = "0.4.0", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }

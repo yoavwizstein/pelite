@@ -23,6 +23,8 @@ lib /def:"demo\Demo.DEF" /out:"demo\Demo.LIB" /machine:x86
  */
 
 use std::env;
+use std::io;
+use std::path::Path;
 
 //----------------------------------------------------------------
 
@@ -39,8 +41,8 @@ Usage:
 fn main() {
 	let mut args = env::args_os();
 	if let (Some(_), Some(dll), None) = (args.next(), args.next(), args.next()) {
-		match pelite::FileMap::open(&dll) {
-			Ok(map) => {
+		match open_file_map(&dll) {
+			Ok((_file, map)) => {
 				// Try PE32 and PE32+
 				let result = match pelite::PeFile::from_bytes(&map) {
 					Ok(pe) => lib(pe),
@@ -59,6 +61,21 @@ fn main() {
 	else {
 		println!("{}", HELP_TEXT);
 	}
+}
+
+fn open_file_map<P: AsRef<Path>>(path: P) -> io::Result<(std::fs::File, pelite::FileMap)> {
+	let file = std::fs::File::open(path)?;
+	#[cfg(windows)]
+	let map = {
+		use std::os::windows::io::AsRawHandle;
+		unsafe { pelite::FileMap::from_handle(file.as_raw_handle() as _, false)? }
+	};
+	#[cfg(unix)]
+	let map = {
+		use std::os::unix::io::AsRawFd;
+		unsafe { pelite::FileMap::from_raw_fd(file.as_raw_fd())? }
+	};
+	Ok((file, map))
 }
 
 fn lib(pe: pelite::PeFile) -> pelite::Result<()> {

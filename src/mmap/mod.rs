@@ -5,7 +5,7 @@ Memory map files from disk.
 #[cfg(all(windows, feature = "winapi"))]
 mod windows;
 #[cfg(all(windows, feature = "winapi"))]
-pub use self::windows::{FileMap, ImageMap};
+pub use self::windows::FileMap;
 
 #[cfg(all(unix, feature = "libc"))]
 mod unix;

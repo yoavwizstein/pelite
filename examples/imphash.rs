@@ -9,13 +9,16 @@ References:
 
 use std::collections::hash_map::DefaultHasher;
 use std::env;
+use std::fs::File;
 use std::hash::{Hash, Hasher};
+use std::io;
+use std::path::Path;
 
 fn main() {
 	let mut args = env::args_os();
 	if let (Some(_), Some(path), None) = (args.next(), args.next(), args.next()) {
-		match pelite::FileMap::open(&path) {
-			Ok(file_map) => {
+		match open_file_map(&path) {
+			Ok((_file, file_map)) => {
 				let result = imphash(file_map.as_ref());
 				match result {
 					Ok(hash) => {
@@ -32,6 +35,21 @@ fn main() {
 	else {
 		println!("imphash <path.dll>\nGiven a path to a dll calculates a hash of the import table.");
 	}
+}
+
+fn open_file_map<P: AsRef<Path>>(path: P) -> io::Result<(File, pelite::FileMap)> {
+	let file = File::open(path)?;
+	#[cfg(windows)]
+	let map = {
+		use std::os::windows::io::AsRawHandle;
+		unsafe { pelite::FileMap::from_handle(file.as_raw_handle() as _, false)? }
+	};
+	#[cfg(unix)]
+	let map = {
+		use std::os::unix::io::AsRawFd;
+		unsafe { pelite::FileMap::from_raw_fd(file.as_raw_fd())? }
+	};
+	Ok((file, map))
 }
 
 fn imphash(image: &[u8]) -> pelite::Result<u64> {

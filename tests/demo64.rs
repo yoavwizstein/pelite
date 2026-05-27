@@ -1,8 +1,11 @@
 use pelite::pe64::exports::GetProcAddress;
 use pelite::pe64::{Pe, PeFile, Rva};
 use pelite::util::CStr;
+use pelite::Error;
 use pelite::{Export, Import};
-use pelite::{Error, FileMap};
+
+mod common;
+use common::open_file_map;
 
 const FILE_NAME: &str = "demo/Demo64.dll";
 
@@ -10,7 +13,7 @@ const FILE_NAME: &str = "demo/Demo64.dll";
 
 #[test]
 fn slice_edges() {
-	let file_map = FileMap::open(FILE_NAME).unwrap();
+	let (_file, file_map) = open_file_map(FILE_NAME).unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	let assert_edges = |rva: Rva, len: usize| {
@@ -36,7 +39,7 @@ fn slice_edges() {
 
 #[test]
 fn rich_structure() {
-	let file_map = FileMap::open(FILE_NAME).unwrap();
+	let (_file, file_map) = open_file_map(FILE_NAME).unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 	let rich_structure = file.rich_structure().unwrap();
 
@@ -53,7 +56,7 @@ fn rich_structure() {
 
 #[test]
 fn exports() {
-	let file_map = FileMap::open(FILE_NAME).unwrap();
+	let (_file, file_map) = open_file_map(FILE_NAME).unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 	let exports_by = file.exports().unwrap().by().unwrap();
 
@@ -97,7 +100,7 @@ fn exports() {
 
 #[test]
 fn imports() {
-	let file_map = FileMap::open(FILE_NAME).unwrap();
+	let (_file, file_map) = open_file_map(FILE_NAME).unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 	let imports = file.imports().unwrap();
 
@@ -127,7 +130,7 @@ fn imports() {
 
 #[test]
 fn base_relocs() {
-	let file_map = FileMap::open(FILE_NAME).unwrap();
+	let (_file, file_map) = open_file_map(FILE_NAME).unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 	let base_relocs = file.base_relocs().unwrap();
 
@@ -151,23 +154,13 @@ fn base_relocs() {
 		assert_eq!(baseline.next(), Some(rva));
 	});
 	assert_eq!(baseline.next(), None);
-
-	// Ensure that rebuilding the base relocation round trips
-	let mut rvas = Vec::new();
-	let mut types = Vec::new();
-	base_relocs.for_each(|rva, ty| {
-		rvas.push(rva);
-		types.push(ty);
-	});
-	let result = pelite::base_relocs::build(&rvas, &types);
-	assert_eq!(result, base_relocs.image());
 }
 
 //----------------------------------------------------------------
 
 #[test]
 fn find_data() {
-	let file_map = FileMap::open(FILE_NAME).unwrap();
+	let (_file, file_map) = open_file_map(FILE_NAME).unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 	let resources = file.resources().unwrap();
 	let data = resources.find_data("/#MANIFEST/#2/#1033").unwrap();
@@ -183,7 +176,7 @@ fn find_data() {
 
 #[test]
 fn tls() {
-	let file_map = FileMap::open(FILE_NAME).unwrap();
+	let (_file, file_map) = open_file_map(FILE_NAME).unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 	let tls = file.tls().unwrap();
 
@@ -196,7 +189,7 @@ fn tls() {
 
 #[test]
 fn debug() {
-	let file_map = FileMap::open(FILE_NAME).unwrap();
+	let (_file, file_map) = open_file_map(FILE_NAME).unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 	let debug = file.debug().unwrap();
 
@@ -207,7 +200,7 @@ fn debug() {
 
 #[test]
 fn security() {
-	let file_map = FileMap::open(FILE_NAME).unwrap();
+	let (_file, file_map) = open_file_map(FILE_NAME).unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 	let security = file.security();
 
@@ -218,7 +211,7 @@ fn security() {
 
 #[test]
 fn exception() {
-	let file_map = FileMap::open(FILE_NAME).unwrap();
+	let (_file, file_map) = open_file_map(FILE_NAME).unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 	let exception = file.exception().unwrap();
 
@@ -230,7 +223,7 @@ fn exception() {
 #[test]
 fn scanner() {
 	let mut save = [0; 8];
-	let file_map = FileMap::open(FILE_NAME).unwrap();
+	let (_file, file_map) = open_file_map(FILE_NAME).unwrap();
 	let file = PeFile::from_bytes(&file_map).unwrap();
 
 	let pat = pelite::pattern!("4C8B41'? 4C2BC2 ????????? 0FB60A 420FB60402 2BC8 75% 8B15${'} 85 C9");
@@ -248,14 +241,3 @@ fn scanner() {
 	assert!(!file.scanner().finds(pat, 0x1490..0x149F, &mut save));
 }
 
-//----------------------------------------------------------------
-
-#[cfg(windows)]
-#[test]
-fn imagemap() {
-	use pelite::pe64::PeView;
-	use pelite::ImageMap;
-
-	let image = ImageMap::open(FILE_NAME).unwrap();
-	let _view = PeView::from_bytes(&image).unwrap();
-}

@@ -19,67 +19,43 @@ This library provides a way to interact with either format through the [`Pe`](tr
 
 ## Executable files on disk
 
-To load a file on disk, read it into memory using the [filesystem API](https://doc.rust-lang.org/std/fs/),
-read it using the [`memmap` crate](https://crates.io/crates/memmap) or get it done quickly and without any
-additional dependencies using the provided [`FileMap`](../struct.FileMap.html) loader.
+To load a file on disk, read it into memory using the [filesystem API](https://doc.rust-lang.org/std/fs/)
+or read it using the [`memmap` crate](https://crates.io/crates/memmap). pelite also ships a small
+[`FileMap`](../struct.FileMap.html) loader built on the platform mapping APIs — it does not own the
+underlying file handle, so the caller must open the file and keep it alive for the mapping's lifetime.
 
 Take a byte slice of the entire file contents and construct it with [`PeFile::from_bytes`](struct.PeFile.html#method.from_bytes).
 
 Import the [`Pe`](trait.Pe.html) trait to continue from here.
 
-```
+```no_run
 # #![allow(dead_code)]
+use std::fs::File;
+use std::io;
 use std::path::Path;
-use pelite::{FileMap, Result};
+use pelite::FileMap;
 use pelite::pe32::{Pe, PeFile};
 
-fn file_map<P: AsRef<Path> + ?Sized>(path: &P) -> Result<()> {
-	let path = path.as_ref();
-	if let Ok(map) = FileMap::open(path) {
-		let file = PeFile::from_bytes(&map)?;
-
+fn file_map<P: AsRef<Path>>(path: P) -> io::Result<()> {
+	let file = File::open(path)?;
+	#[cfg(windows)]
+	let map = {
+		use std::os::windows::io::AsRawHandle;
+		unsafe { FileMap::from_handle(file.as_raw_handle() as _, false)? }
+	};
+	#[cfg(unix)]
+	let map = {
+		use std::os::unix::io::AsRawFd;
+		unsafe { FileMap::from_raw_fd(file.as_raw_fd())? }
+	};
+	if let Ok(pe) = PeFile::from_bytes(map.as_ref()) {
 		// Access the file contents through the Pe trait
-		let image_base = file.optional_header().ImageBase;
-		println!("The preferred load address of {:?} is {}.", path, image_base);
-
+		let _image_base = pe.optional_header().ImageBase;
 		// See the respective modules to access other parts of the PE file.
 	}
+	drop(file); // keep the file alive until after the mapping is used
 	Ok(())
 }
-```
-
-## Executable images in memory
-
-To simulate the system loading and mapping images with virtual memory alignment use the [`ImageMap`](../struct.ImageMap.html) loader.
-Note however that this is only available on Windows targets as this maps the image using Windows file mapping facilities.
-
-Take a byte slice of the entire image and construct it with [`PeView::from_bytes`](struct.PeView.html#method.from_bytes).
-
-Import the [`Pe`](trait.Pe.html) trait to continue from here.
-
-If you don't know which to choose, go with [`PeFile`](struct.PeFile.html).
-
-```
-# #[cfg(windows)] {
-# #![allow(dead_code)]
-use std::path::Path;
-use pelite::{ImageMap, Result};
-use pelite::pe32::{Pe, PeView};
-
-fn image_map<P: AsRef<Path> + ?Sized>(path: &P) -> Result<()> {
-	let path = path.as_ref();
-	if let Ok(image) = ImageMap::open(path) {
-		let view = PeView::from_bytes(&image)?;
-
-		// Access the image contents through the Pe trait
-		let image_size = view.optional_header().SizeOfImage;
-		println!("The size of image in memory of {:?} is {}", path, image_size);
-
-		// See the respective modules to access other parts of the PE image.
-	}
-	Ok(())
-}
-# }
 ```
 
 # Advanced usage
